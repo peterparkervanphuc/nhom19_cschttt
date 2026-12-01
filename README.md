@@ -1,219 +1,222 @@
-# Explaining Transformer-Based Next Activity Prediction Using Attention Scores
+# ProcessTransformer
 
-Independent implementation of the ProcessTransformer process-prediction and explainability research pipeline. The project supports deterministic training, prefix-level prediction, attention studies, baseline/candidate explainers, explanation graph export, resumable streaming experiments, and artifact checksums.
+### Explaining next-activity predictions through attention
 
-## Requirements
+An independent PyTorch implementation of the research pipeline in **Explaining Transformer-Based Next Activity Prediction by Using Attention Scores**. The project connects event-log preprocessing, next-activity prediction, three attention studies, and the Backward Explainer (BE) and Attention Exploration (AE) algorithms.
 
-- Python 3.11
-- Windows, Linux, or macOS
-- CPU or CUDA-compatible PyTorch installation
+A local Streamlit application lets you inspect a test prefix, run checkpoint inference, explore attention, and compare input masking with attention masking.
 
-The project is designed for CPU execution. The pinned CPU dependencies are available in `requirements-cpu.lock`.
+[Research paper](https://doi.org/10.1007/s44311-025-00018-4) · [Author implementation](https://github.com/mkaep/transformer-explainability) · [Quick start](#quick-start) · [Interactive demo](#interactive-demo) · [Research pipeline](#research-pipeline)
 
-## Installation
+![Model Explorer showing checkpoint inference on a Helpdesk test prefix](assets/readme/model-explorer.png)
 
-Create and activate a virtual environment, then install the package and its dependencies:
+*Model Explorer on Helpdesk. The interface shows the observed sequence, next-activity probabilities, and the actual target.*
 
-```bash
-python -m venv .venv
-.venv\Scripts\python -m pip install --upgrade pip setuptools
-.venv\Scripts\python -m pip install -e .
-```
+## Research pipeline
 
-Linux or macOS:
+| Component | Question | Output |
+| --- | --- | --- |
+| **Next-activity prediction** | What activity follows the observed prefix? | Class probabilities and predictive metrics |
+| **E1 · Feature correlation** | Does attention rank activities similarly to input perturbations? | Kendall rank correlation and valid-observation counts |
+| **E2 · Attention parameter manipulation** | How do attention and predictions vary across seeds and attention configurations? | Attention JSD and prediction TVD |
+| **E3 · Attention score masking** | How do input masking and attention masking differ on a fixed model? | Prediction TVD by prefix and occurrence |
+| **BE · Backward Explainer** | Which attention-selected activities explain likely next activities? | Aggregated explanation graph with shortcut pruning |
+| **AE · Attention Exploration** | Which relations survive subset-based masking interventions? | Graphs from signed relevance scores and two masking scenarios |
+| **Evaluation** | How faithful, stable, and compact are the explanations? | Predictive metrics and nine explanation outputs |
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip setuptools
-python -m pip install -e .
-```
+~~~mermaid
+flowchart LR
+    A["Event log"] --> B["Case split and preprocessing"]
+    B --> C["ProcessTransformer"]
+    C --> D["Predictive evaluation"]
+    C --> E["Attention studies · E1 / E2 / E3"]
+    C --> F["BE / AE explanation graphs"]
+    F --> G["Explanation evaluation"]
+    E --> H["Checksummed results"]
+    D --> H
+    G --> H
+~~~
 
-For the pinned CPU environment:
+### Model architecture
 
-```bash
-python -m pip install -r requirements-cpu.lock
-```
+![ProcessTransformer encoder, masked pooling and classification head, reconstructed from this repository](assets/readme/architecture.png)
 
-## Interactive Demo
+The default implementation uses activity and positional embeddings of width **36**, **four attention heads of width 9**, a feed-forward hidden width of **64**, and dropout **0.1**. The classification head reads the masked mean of the encoder outputs. The model exposes both raw and effective attention tensors for controlled interventions.
 
-The project includes a local Streamlit demo in `demo/`. It provides direct inference, attention visualization, guided examples, results, and architectural views.
+The diagram follows [model/transformer.py](src/nhom19_process_xai/model/transformer.py). Per-head dimensions and intervention choices require alignment when comparing against the author's implementation. The repository includes both post-softmax (`E3-PAPER`) and pre-softmax (`E3-AUTHOR`) masking profiles.
 
-Create a separate Windows demo environment:
+## Quick start
 
-```powershell
-python -m venv .venv-demo
-.venv-demo\Scripts\python -m pip install --upgrade pip setuptools
-.venv-demo\Scripts\python -m pip install -r demo/requirements.txt
-```
+The documented local setup uses **Windows x64, Python 3.11, and PyTorch 2.6 CPU**. Run commands from the repository root. The demo has a separate environment.
 
-Start the demo:
+### 1. Install the research environment
 
-```cmd
-demo\run.cmd
-```
+~~~powershell
+git clone https://github.com/peterparkervanphuc/nhom19_cschttt.git
+cd nhom19_cschttt
 
-Open `http://127.0.0.1:8501`. Choose **Mô hình**, select a test prefix and click **Chạy dự đoán**. Follow the attention link to inspect the same prediction under both interventions. Live inference needs matching files in `data/processed/` and `artifacts/<dataset>/base/`. **Dẫn giải** uses the sealed local examples independently of those files. **Kết quả** reads the V6.1 report tables in `reports/final-academic-v6.1-style/tables/`.
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install --extra-index-url https://download.pytorch.org/whl/cpu --require-hashes -r requirements-cpu.lock
+.venv\Scripts\python.exe -m pip install --no-deps -e .
+~~~
 
-## Quick Start
+If `py` is unavailable, use the path to your Python 3.11 executable for the environment-creation command. The CPU lockfile pins dependency versions and package hashes.
 
-Run the project pipeline against the deterministic software fixture:
+### 2. Run the included fixture
 
-```bash
-python -m nhom19_process_xai pipeline \
-  --dataset-config configs/fixture/dataset.json \
-  --training-config configs/fixture/training.json \
-  --output artifacts/fixture-run
-```
+~~~powershell
+.venv\Scripts\python.exe -m nhom19_process_xai pipeline --dataset-config configs/fixture/dataset.json --training-config configs/fixture/training.json --output artifacts/fixture-run
+~~~
 
-Use the resumable streaming pipeline with:
+This runs preprocessing, training, prediction, E1–E3, BE/AE, evaluation, and graph export on the included five-case software fixture. Inspect the generated files under `artifacts/fixture-run/`.
 
-```bash
-python -m nhom19_process_xai pipeline \
-  --dataset-config configs/fixture/dataset.json \
-  --training-config configs/primary/training.json \
-  --output artifacts/fixture-streaming \
-  --streaming \
-  --study-max-seconds 3600
-```
+The fixture checks the software workflow. Research comparisons use the configured event logs and their recorded experimental settings.
 
-Generated artifacts are written beneath the selected output directory. The pipeline uses sealed JSON and checksums to validate stage identity and recover only from unchanged inputs.
+## Interactive demo
 
-## Command Overview
+![Attention Lab comparing prediction distributions under masking](assets/readme/attention-lab.png)
 
-Prepare sealed prepared-data JSON:
+*Attention Lab showing a head-specific heatmap for the selected test prefix. Additional controls compare the prediction distributions under masking.*
 
-```bash
-python -m nhom19_process_xai prepare \
-  --config configs/fixture/dataset.json \
-  --output artifacts/prepared.json
-```
+~~~powershell
+py -3.11 -m venv .venv-demo
+.venv-demo\Scripts\python.exe -m pip install -r demo/requirements.txt
+.\demo\run.cmd
+~~~
 
-Train a model:
+Open **http://127.0.0.1:8501**. The interface is in Vietnamese.
 
-```bash
-python -m nhom19_process_xai train \
-  --prepared artifacts/prepared.json \
-  --config configs/fixture/training.json \
-  --output artifacts/base
-```
+| Page | What you can explore | Required local files |
+| --- | --- | --- |
+| **Tổng quan / Kiến trúc** | Conceptual information flow and the six-stage architecture explorer | Included application assets |
+| **Mô hình** | Test cases, prefix lengths, top predictions, and actual next activity | Prepared dataset and matching checkpoint |
+| **Giải thích** | Attention heads, input masking, attention masking, and TVD | Prepared dataset and matching checkpoint |
+| **Dẫn giải** | Recorded examples with a step-by-step walkthrough | Included `demo/examples.json` |
+| **Kết quả** | Exported research tables and descriptive comparisons | Local report tables |
 
-Predict test prefixes:
+Live inference expects these matching files:
 
-```bash
-python -m nhom19_process_xai predict \
-  --prepared artifacts/prepared.json \
-  --checkpoint artifacts/base/checkpoint.pt \
-  --output artifacts/predictions.json
-```
+~~~text
+data/processed/<dataset>.json
+artifacts/<dataset>/base/checkpoint.pt
+~~~
 
-Run an attention study:
+For example, the Helpdesk dataset identifier used by the demo is `helpdesk-v1`. The results page reads `reports/final-academic-v6.1-style/tables/`.
 
-```bash
-python -m nhom19_process_xai experiment E1 \
-  --prepared artifacts/prepared.json \
-  --checkpoint artifacts/base/checkpoint.pt \
-  --output artifacts/E1.json
-```
+**A fresh clone includes the fixture, application code, and recorded walkthrough examples.** Research datasets, trained checkpoints, experiment ledgers, and report tables are maintained locally and excluded from Git. To use live inference, prepare the corresponding dataset and train or restore its compatible checkpoint.
 
-Supported studies are `E1`, `E2`, and `E3`.
+The opening animation illustrates information flow conceptually. Attention heatmaps in the live workspace use checkpoint outputs.
 
-Run explainers or evaluation:
+## Data and experimental scope
 
-```bash
-python -m nhom19_process_xai explain \
-  --prepared artifacts/prepared.json \
-  --checkpoint artifacts/base/checkpoint.pt \
-  --output artifacts/explanation
+Dataset definitions in [configs/datasets/](configs/datasets/) record source locations, preprocessing inputs, and expected identities. They cover BPIC12 and its filtered variants, BPIC13, Helpdesk, Sepsis, and four synthetic process logs.
 
-python -m nhom19_process_xai evaluate \
-  --prepared artifacts/prepared.json \
-  --checkpoint artifacts/base/checkpoint.pt \
-  --output artifacts/evaluation
-```
+- Keep raw logs under the paths specified by the dataset configurations.
+- Preserve the configured case splits and target convention when reproducing a run.
+- Compare results under aligned checkpoints, intervention profiles, metric definitions, and observation sets.
+- Report prefix-level and occurrence-level aggregation explicitly.
 
-Export explanation graphs:
+Record the dataset, checkpoint, execution scope, and valid-observation counts alongside each result. Attention scores, model fidelity, agreement with a reference process, and human interpretability have distinct evaluation requirements.
 
-```bash
-python -m nhom19_process_xai graph \
-  --explanation artifacts/evaluation/baseline-graphs/BE.json \
-  --output artifacts/graphs/BE
-```
+## Command reference
 
-Run a bounded pilot:
+Use the research interpreter for these commands:
 
-```bash
-python -m nhom19_process_xai pilot \
-  --prepared artifacts/prepared.json \
-  --checkpoint artifacts/base/checkpoint.pt \
-  --output artifacts/pilot \
-  --sample-size 12 \
-  --contexts-per-prefix 32 \
-  --max-seconds 120
-```
+~~~powershell
+.venv\Scripts\python.exe -m nhom19_process_xai --help
+.venv\Scripts\python.exe -m nhom19_process_xai experiment --help
+~~~
 
-## Tests
+| Command | Responsibility |
+| --- | --- |
+| `prepare` | Read a configured event log and write sealed prepared data |
+| `train` | Train a checkpoint; `--resume` continues a compatible run |
+| `predict` | Evaluate test-prefix predictions |
+| `experiment E1/E2/E3` | Run an attention study; `--streaming` saves resumable records |
+| `explain` | Construct BE and AE graphs; `--be-only` limits execution to BE |
+| `evaluate` | Compute explanation metrics with baseline/candidate comparisons |
+| `graph` | Export explanation graphs as JSON, GraphML, and SVG |
+| `pilot` | Estimate bounded explanation workload |
+| `pipeline` | Execute the integrated workflow and validate stage receipts |
 
-Run the complete test suite:
+<details>
+<summary>Run individual stages</summary>
 
-```bash
-python -m pytest
-```
+~~~powershell
+.venv\Scripts\python.exe -m nhom19_process_xai prepare --config configs/fixture/dataset.json --output artifacts/prepared.json
 
-Run tests with coverage:
+.venv\Scripts\python.exe -m nhom19_process_xai train --prepared artifacts/prepared.json --config configs/fixture/training.json --output artifacts/base
 
-```bash
-python -m pytest --cov=nhom19_process_xai --cov-report=term-missing
-```
+.venv\Scripts\python.exe -m nhom19_process_xai predict --prepared artifacts/prepared.json --checkpoint artifacts/base/checkpoint.pt --output artifacts/predictions.json
 
-## Project Structure
+.venv\Scripts\python.exe -m nhom19_process_xai experiment E1 --prepared artifacts/prepared.json --checkpoint artifacts/base/checkpoint.pt --output artifacts/E1.json
 
-```text
-configs/    Dataset and training configurations
-scripts/    Auditing, comparison, and result-generation utilities
-src/        Installable Python package
-tests/      Unit and integration tests
-demo/       Local Streamlit demonstration and visualization
-artifacts/  Generated local outputs (ignored by Git)
-data/       Local datasets and generated data (ignored by Git)
-docs/       Research documentation (ignored by Git)
-reports/    Local reports and PDF/LaTeX output (ignored by Git)
-```
+.venv\Scripts\python.exe -m nhom19_process_xai explain --prepared artifacts/prepared.json --checkpoint artifacts/base/checkpoint.pt --output artifacts/explanation
 
-## Recovering a Stale Pipeline Lock
+.venv\Scripts\python.exe -m nhom19_process_xai evaluate --prepared artifacts/prepared.json --checkpoint artifacts/base/checkpoint.pt --output artifacts/evaluation
 
-On Windows, a pipeline run creates `writer.lock` in its output directory. Use the recovery utility only after confirming that the original process has stopped:
+.venv\Scripts\python.exe -m nhom19_process_xai graph --explanation artifacts/evaluation/baseline-graphs/BE.json --output artifacts/graphs/BE
 
-Check whether the lock is stale:
+.venv\Scripts\python.exe -m nhom19_process_xai pilot --prepared artifacts/prepared.json --checkpoint artifacts/base/checkpoint.pt --output artifacts/pilot --sample-size 12 --contexts-per-prefix 32 --max-seconds 120
+~~~
 
-```powershell
-python scripts/recover_run_lock.py artifacts/fixture-run
-```
+</details>
 
-Remove the stale lock:
+<details>
+<summary>Streaming execution and lock recovery</summary>
 
-```powershell
-python scripts/recover_run_lock.py artifacts/fixture-run --remove
-```
+~~~powershell
+.venv\Scripts\python.exe -m nhom19_process_xai pipeline --dataset-config configs/fixture/dataset.json --training-config configs/fixture/training.json --output artifacts/fixture-streaming --streaming --study-max-seconds 3600
+~~~
 
-## Dataset Configuration
+Streaming studies keep detailed records in SQLite and validate identities when resuming. AE enumerates subsets of relevant positions, so workload can grow exponentially. Use `pilot` to inspect the workload before starting a large run.
 
-Dataset definitions live in `configs/datasets/`. Real dataset entries reference local copies under `data/raw/` and include identity hashes and expected counts where applicable.
+If a process exits unexpectedly, confirm that it has stopped before inspecting its lock:
 
-The fixture in `configs/fixture/dataset.json` uses `tests/fixtures/events.csv` and is sufficient for a reproducible local smoke test.
+~~~powershell
+.venv\Scripts\python.exe scripts/recover_run_lock.py artifacts/fixture-streaming
+~~~
 
-## Reproducibility
+The utility reports whether the lock is stale. Add `--remove` only after confirming that no live process owns the run.
 
-The implementation:
+</details>
 
-- Seeds Python, NumPy, and PyTorch.
-- Uses deterministic algorithms during model training.
-- Locks pipeline output directories while a stage is active.
-- Writes JSON artifacts atomically.
-- Seals JSON payloads with SHA-256 fingerprints.
-- Validates stage receipts and artifact identities when resuming.
-- Supports resumable SQLite-backed streaming studies.
+## Verification and reproducibility
+
+~~~powershell
+.venv\Scripts\python.exe -m pytest
+.venv\Scripts\python.exe -m pytest --cov=nhom19_process_xai --cov-report=term-missing
+~~~
+
+Training seeds Python, NumPy, and PyTorch and requests deterministic algorithms. Output directories use writer locks. JSON is written atomically and sealed with SHA-256 fingerprints. Dataset, checkpoint, class-order, and source identities are checked where required for resume and comparison.
+
+Keep prepared data, checkpoints, configuration, and detailed run records together when archiving experiments.
+
+## Repository map
+
+~~~text
+assets/readme/          Architecture diagram and application screenshots
+configs/               Dataset definitions and training settings
+demo/                  Streamlit application, visualizations, recorded examples
+src/nhom19_process_xai/
+  data/                Event-log loading, case splits, prefix preparation
+  model/               Transformer, training, checkpoint inference
+  experiments/         E1–E3, perturbations, streaming execution
+  explain/             BE/AE algorithms and graph construction
+  evaluate/            Predictive and explanation metrics
+  graphs/              Graph relations and export
+scripts/               Auditing and recovery utilities
+tests/                 Unit/integration tests and software fixtures
+~~~
+
+Local generated material lives in `data/raw/`, `data/processed/`, `artifacts/`, `docs/`, and `reports/`, as configured in `.gitignore`.
+
+## Research reference
+
+Martin Käppel, Lars Ackermann, Stefan Jablonski, and Simon Härtl. *Explaining Transformer-Based Next Activity Prediction by Using Attention Scores*. **Process Science**, 2, Article 11, 2025. [DOI](https://doi.org/10.1007/s44311-025-00018-4)
+
+This repository is an independently maintained implementation by **Đào Ngọc Duy**. The author's reference code is available in a [separate repository](https://github.com/mkaep/transformer-explainability).
 
 ## License
 
-MIT License. See [`LICENSE`](LICENSE) for details.
+Project code is released under the [MIT License](LICENSE). External datasets and referenced materials retain their respective licenses.
